@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+
+# Models & audio artifacts (large binaries — provisioned separately)
+rvc/models/predictors/*.pt
+rvc/models/embedders/contentvec/*.bin
+rvc/models/embedders/contentvec/*.json
+voices/*.pth
+voices/*.index
+tmp/
+*.mp3
+*.wav
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
