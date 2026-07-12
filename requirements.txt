@@ -1,0 +1,30 @@
+# ML / audio stack — pinned to match the vendored inference code.
+numpy==2.4.6
+scipy==1.18.0
+librosa==0.11.0
+soundfile==0.14.0
+soxr==1.1.0
+noisereduce==3.0.3
+pedalboard==0.9.24
+
+torch==2.11.0
+torchaudio==2.11.0
+torchcrepe==0.0.24
+torchfcpe==0.0.4
+transformers==5.13.1
+
+# Optional retrieval-index search. CPU baseline; for Apple Silicon GPU search,
+# build the Metal backend over this with scripts/build_faiss_metal.sh.
+faiss-cpu==1.14.3
+
+# Text-to-speech front end.
+edge-tts==7.2.8
+
+# Support-model downloads (scripts/download_models.py) + lazy embedder fetch.
+requests==2.34.2
+tqdm==4.68.4
+wget==3.2
+
+# API service.
+fastapi>=0.115
+uvicorn[standard]>=0.30

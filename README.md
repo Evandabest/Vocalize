@@ -1,0 +1,112 @@
+# vocalize
+
+A small HTTP service that turns **text + a voice model** into a **speech audio file**.
+
+Send some text and the name of a voice model; get back an MP3 (or WAV/FLAC/OGG/M4A)
+of that text spoken in the target voice. No training, no UI — just inference.
+
+## How it works
+
+Two stages behind a single request:
+
+1. **Text-to-speech** — [Edge-TTS](https://github.com/rany2/edge-tts) renders neutral speech from your text.
+2. **Voice conversion** — a Retrieval-based Voice Conversion (RVC) model (`.pth`) converts that speech into the target voice, then the result is exported to your chosen format.
+
+The heavy compute (speaker embedder, pitch extraction, synthesizer) runs on **PyTorch**;
+an optional FAISS retrieval index sharpens timbre if you provide one.
+
+## Layout
+
+```
+vocalize/            API package (FastAPI app, engine, schema, config)
+rvc/                 inference-only RVC engine (see Credits)
+voices/              your voice models: <name>.pth (+ optional <name>.index)
+scripts/             model downloader + Metal FAISS build
+```
+
+## Setup
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+
+# Verify MP3 export support (needs libsndfile >= 1.1.0):
+python -c "import soundfile as sf; print(sf.__libsndfile_version__)"
+
+# Fetch the shared support models (ContentVec embedder + RMVPE pitch predictor):
+python scripts/download_models.py
+```
+
+Put your voice models in `voices/`, e.g. `voices/alice.pth` (and, if you have one,
+`voices/alice.index`). They are referenced by name (`"model": "alice"`).
+
+### Apple Silicon GPU
+
+PyTorch automatically uses the **Metal (MPS)** backend when available — no config needed.
+
+To also run the optional FAISS index search on the GPU, build the Metal FAISS backend
+(not available as a wheel):
+
+```bash
+xcode-select --install
+brew install cmake swig libomp
+scripts/build_faiss_metal.sh                 # builds from a sibling ../faiss checkout
+```
+
+The service offloads the index to the GPU automatically; disable with `FAISS_USE_GPU=0`.
+
+## Run
+
+```bash
+uvicorn vocalize.main:app --host 0.0.0.0 --port 8000
+```
+
+## API
+
+### `POST /tts`
+JSON body. Only `text`, `voice`, and `model` are required; every other field is optional
+and falls back to a default. Returns the audio file directly.
+
+```bash
+curl -X POST localhost:8000/tts \
+  -H 'Content-Type: application/json' \
+  -d '{"text":"Hello world","voice":"en-US-AriaNeural","model":"alice"}' \
+  --output out.mp3
+```
+
+Key parameters (defaults in parentheses):
+
+| Field | Default | Notes |
+|-------|---------|-------|
+| `text` | — | required |
+| `voice` | — | required; Edge-TTS shortname (see `GET /voices`) |
+| `model` | — | required; resolves to `voices/<model>.pth` |
+| `tts_rate` | `0` | speech rate %, -100..100 |
+| `pitch` | `0` | semitones |
+| `f0_method` | `rmvpe` | `rmvpe` / `crepe` / `crepe-tiny` / `fcpe` |
+| `index_rate` | `0.75` | retrieval blend (needs a `.index`) |
+| `volume_envelope` | `1.0` | |
+| `protect` | `0.5` | |
+| `clean_audio` / `clean_strength` | `false` / `0.5` | noise reduction |
+| `f0_autotune` / `f0_autotune_strength` | `false` / `1.0` | |
+| `export_format` | `mp3` | `wav` / `mp3` / `flac` / `ogg` / `m4a` |
+| `sid` | `0` | speaker id for multi-speaker models |
+| `post_process` + `effects` | `false` / — | pedalboard effects (reverb, delay, …) |
+
+### `GET /voices`
+Lists installed voice models and available Edge-TTS voices.
+
+### `GET /health`
+Reports status and the selected compute device (`cuda` / `mps` / `cpu`).
+
+## Credits
+
+The `rvc/` engine builds on the open-source Retrieval-based Voice Conversion (RVC)
+ecosystem (MIT-licensed), adapted here for inference-only use with Apple Silicon
+device selection and GPU index offload.
+
+Support models are the standard RVC building blocks, fetched by
+`scripts/download_models.py`:
+
+- ContentVec embedder — https://huggingface.co/lengyue233/content-vec-best
+- RMVPE pitch predictor — https://huggingface.co/lj1995/VoiceConversionWebUI
