@@ -42,18 +42,20 @@ Put your voice models in `voices/`, e.g. `voices/alice.pth` (and, if you have on
 
 ### Apple Silicon GPU
 
-PyTorch automatically uses the **Metal (MPS)** backend when available — no config needed.
+Both compute paths use the GPU out of the box, no extra setup:
 
-To also run the optional FAISS index search on the GPU, build the Metal FAISS backend
-(not available as a wheel):
+- **PyTorch** (embedder, pitch, synthesizer) runs on the **Metal (MPS)** backend automatically.
+- **FAISS** index search runs on Metal too — the `faiss-cpu` wheel on macOS arm64 ships
+  the Metal backend, so the service offloads the index automatically. Disable with `FAISS_USE_GPU=0`.
+
+If you ever land on a FAISS build without Metal (`faiss.get_num_gpus()` returns 0), you can
+build it from source as a fallback:
 
 ```bash
 xcode-select --install
 brew install cmake swig libomp
 scripts/build_faiss_metal.sh                 # builds from a sibling ../faiss checkout
 ```
-
-The service offloads the index to the GPU automatically; disable with `FAISS_USE_GPU=0`.
 
 ## Run
 

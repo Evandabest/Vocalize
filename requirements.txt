@@ -13,8 +13,8 @@ torchcrepe==0.0.24
 torchfcpe==0.0.4
 transformers==5.13.1
 
-# Optional retrieval-index search. CPU baseline; for Apple Silicon GPU search,
-# build the Metal backend over this with scripts/build_faiss_metal.sh.
+# Optional retrieval-index search. On macOS arm64 this wheel ships the Metal GPU
+# backend, so index search runs on the GPU automatically (FAISS_USE_GPU=0 to opt out).
 faiss-cpu==1.14.3
 
 # Text-to-speech front end.
