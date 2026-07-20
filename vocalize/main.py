@@ -63,7 +63,7 @@ def health():
 @app.get("/voices")
 def voices():
     """List installed voice models and the available Edge-TTS voices."""
-    models = sorted(p.stem for p in VOICES_DIR.glob("*.pth"))
+    models = sorted({p.stem for p in VOICES_DIR.rglob("*.pth")})
     return {"models": models, "tts_voices": _tts_voice_names()}
 
 

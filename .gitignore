@@ -10,8 +10,11 @@ env/
 rvc/models/predictors/*.pt
 rvc/models/embedders/contentvec/*.bin
 rvc/models/embedders/contentvec/*.json
-voices/*.pth
-voices/*.index
+
+# User voice models — never committed (kept locally in voices/)
+voices/*
+!voices/.gitkeep
+
 tmp/
 *.mp3
 *.wav

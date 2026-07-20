@@ -37,15 +37,27 @@ def _get_converter():
 def resolve_model(model_name: str):
     """Resolve a model name to its .pth path and optional .index path.
 
+    Looks for ``<name>.pth`` directly in voices/, and falls back to a recursive
+    search so models distributed inside their own subfolder work too. The index
+    is the sibling ``<name>.index`` if present, otherwise any ``*.index`` in the
+    same directory (RVC ships indexes with names like ``added_..._v2.index``).
+
     Raises FileNotFoundError if the .pth is missing.
     """
     pth = VOICES_DIR / f"{model_name}.pth"
     if not pth.exists():
-        raise FileNotFoundError(
-            f"Voice model '{model_name}' not found at {pth}."
-        )
-    index = VOICES_DIR / f"{model_name}.index"
-    return str(pth), (str(index) if index.exists() else "")
+        matches = sorted(VOICES_DIR.rglob(f"{model_name}.pth"))
+        if not matches:
+            raise FileNotFoundError(
+                f"Voice model '{model_name}' not found under {VOICES_DIR}."
+            )
+        pth = matches[0]
+
+    index = pth.with_name(f"{model_name}.index")
+    if not index.exists():
+        siblings = sorted(pth.parent.glob("*.index"))
+        index = siblings[0] if siblings else None
+    return str(pth), (str(index) if index and index.exists() else "")
 
 
 async def synthesize_tts(text: str, voice: str, rate: int, out_path: str) -> str:
