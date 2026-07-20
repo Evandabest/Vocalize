@@ -65,6 +65,8 @@ uvicorn vocalize.main:app --host 0.0.0.0 --port 8000
 
 ## API
 
+Full endpoint and parameter reference: [docs/API.md](docs/API.md).
+
 ### `POST /tts`
 JSON body. Only `text`, `voice`, and `model` are required; every other field is optional
 and falls back to a default. Returns the audio file directly.

@@ -1,0 +1,188 @@
+# vocalize API
+
+The service exposes three endpoints. The core one is `POST /tts`: you send text, a
+base Edge-TTS voice, and a voice-conversion model name, and you get back an audio file.
+
+Base URL in the examples below is `http://localhost:8000` (see the root README for how
+to run the server).
+
+---
+
+## `POST /tts`
+
+Renders text to speech in a base voice, converts it to the target voice with your `.pth`
+model, and returns the audio file directly (binary body, not JSON).
+
+- **Request:** `Content-Type: application/json`
+- **Response:** the audio file bytes, with `Content-Type` matching `export_format`
+  (`audio/mpeg` for MP3, `audio/wav`, etc.) and a `Content-Disposition` filename of
+  `<model>.<ext>`.
+
+Only `text`, `voice`, and `model` are required. Every other field is optional and falls
+back to the default shown below — send just the three required fields for a standard
+conversion.
+
+### Minimal example
+
+```bash
+curl -X POST localhost:8000/tts \
+  -H 'Content-Type: application/json' \
+  -d '{"text":"Hello world","voice":"en-US-GuyNeural","model":"alice"}' \
+  --output out.mp3
+```
+
+### Full example
+
+```bash
+curl -X POST localhost:8000/tts \
+  -H 'Content-Type: application/json' \
+  -d '{
+        "text": "Hello world",
+        "voice": "en-US-GuyNeural",
+        "model": "alice",
+        "pitch": -2,
+        "index_rate": 0.6,
+        "protect": 0.33,
+        "export_format": "wav"
+      }' \
+  --output out.wav
+```
+
+---
+
+## Parameter reference
+
+### Required
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `text` | string | The text to speak. Must be non-empty. Long multi-paragraph text is fine. |
+| `voice` | string | The **base** Edge-TTS voice shortname, e.g. `en-US-GuyNeural`. This is the Microsoft voice that first speaks the text; the model then converts its timbre. Pick the gender/accent closest to your target for the best result. See `GET /voices` for the full list. |
+| `model` | string | Voice-conversion model name. Resolves to `voices/<model>.pth` (searched recursively), with an optional sibling `.index`. |
+
+### Text-to-speech
+
+| Field | Type | Default | Range | What it does |
+|-------|------|---------|-------|--------------|
+| `tts_rate` | int | `0` | -100…100 | Speaking rate of the base voice, as a percent delta. `-50` = half-speed-ish (slower), `+50` = faster. Affects pacing only, before conversion. |
+
+### Core voice conversion
+
+| Field | Type | Default | Range | What it does |
+|-------|------|---------|-------|--------------|
+| `pitch` | int | `0` | semitones | Transposes the converted voice up/down. `12` = one octave up, `-12` = one octave down. Use small values (±1–4) to fit a model to a base voice of a different register (e.g. a male base into a female model). Large shifts sound artificial. |
+| `f0_method` | string | `rmvpe` | `rmvpe` \| `crepe` \| `crepe-tiny` \| `fcpe` | Pitch-detection algorithm. `rmvpe` is the most robust and is recommended. `crepe` can be smoother but slower; `crepe-tiny` is faster/lower-quality; `fcpe` is fast but requires the `fcpe.pt` model to be present. |
+| `index_rate` | float | `0.75` | 0.0…1.0 | How strongly the retrieval `.index` is blended in. Higher = closer to the model's training timbre (more "accurate" to the target voice) but can introduce artifacts; lower = cleaner but less like the target. Ignored if the model has no `.index`. |
+| `volume_envelope` | float | `1.0` | 0.0…1.0 | Mixes the output loudness contour toward the original TTS envelope. `1.0` keeps the model's own dynamics; lower values follow the input's volume shape more closely (useful to tame uneven loudness). |
+| `protect` | float | `0.5` | 0.0…0.5 | Protects voiceless consonants and breaths from being over-converted (reduces artifacts on `s`, `t`, `f`, etc.). `0.5` = maximum protection (safest); lower values let the model transform more of those sounds. Drop toward `0.2–0.33` if the voice sounds too "protected"/uncanny. |
+| `hop_length` | int | `128` | ≥1 | Pitch-analysis granularity (samples between F0 estimates). Smaller = finer pitch tracking at higher CPU cost; larger = faster, coarser. Mostly relevant to `crepe`. `128` is a good default. |
+| `f0_autotune` | bool | `false` | — | Snaps the detected pitch to the nearest semitones (autotune effect). Useful for singing; usually leave off for speech. |
+| `f0_autotune_strength` | float | `1.0` | 0.0…1.0 | How hard autotune pulls toward the note grid (only when `f0_autotune` is on). |
+| `proposed_pitch` | bool | `false` | — | Auto-shifts pitch to better match the target speaker's typical range, using `proposed_pitch_threshold` as the reference. An alternative to setting `pitch` manually. |
+| `proposed_pitch_threshold` | float | `155.0` | Hz | Reference median pitch used by `proposed_pitch`. Rough guides: ~155 Hz female, ~120 Hz male. Only used when `proposed_pitch` is on. |
+| `sid` | int | `0` | — | Speaker ID, for multi-speaker models. Leave `0` for single-speaker models. |
+| `embedder_model` | string | `contentvec` | — | Which speaker-embedding model extracts content features. `contentvec` is the standard and what `download_models.py` fetches. Change only if you've installed an alternative embedder. |
+| `embedder_model_custom` | string \| null | `null` | — | Path to a custom embedder, used when `embedder_model` is set to `custom`. |
+
+### Cleanup & output
+
+| Field | Type | Default | Range | What it does |
+|-------|------|---------|-------|--------------|
+| `clean_audio` | bool | `false` | — | Runs noise reduction on the output. Helps with hissy/noisy models; can dull a clean result. |
+| `clean_strength` | float | `0.5` | 0.0…1.0 | Aggressiveness of `clean_audio` (only when enabled). Higher removes more noise but risks artifacts. |
+| `split_audio` | bool | `false` | — | Splits long input into chunks for conversion, then stitches them. Can help very long inputs; usually unnecessary. |
+| `resample_sr` | int | `0` | Hz | Force an output sample rate. `0` keeps the model's native rate (recommended). |
+| `export_format` | string | `mp3` | `wav` \| `mp3` \| `flac` \| `ogg` \| `m4a` | Output container/codec. Non-WAV formats are encoded via libsndfile (needs ≥ 1.1 for MP3). |
+
+### Post-processing effects (optional)
+
+Set `post_process: true` and pass an `effects` object to apply a chain of studio
+effects (via [pedalboard](https://github.com/spotify/pedalboard)) to the converted audio.
+Each effect is toggled by a boolean key; its parameters use the keys below (all optional,
+defaults shown). Omit `effects` entirely for none.
+
+| Effect toggle | Parameters (default) |
+|---------------|----------------------|
+| `reverb` | `reverb_room_size` (0.5), `reverb_damping` (0.5), `reverb_wet_level` (0.33), `reverb_dry_level` (0.4), `reverb_width` (1.0), `reverb_freeze_mode` (0) |
+| `pitch_shift` | `pitch_shift_semitones` (0) — post-conversion pitch shift, independent of `pitch` |
+| `limiter` | `limiter_threshold` (-6 dB), `limiter_release` (0.05 ms) |
+| `gain` | `gain_db` (0) |
+| `distortion` | `distortion_gain` (25 dB drive) |
+| `chorus` | `chorus_rate` (1.0 Hz), `chorus_depth` (0.25), `chorus_delay` (7 ms), `chorus_feedback` (0.0), `chorus_mix` (0.5) |
+| `bitcrush` | `bitcrush_bit_depth` (8) |
+| `clipping` | `clipping_threshold` (0 dB) |
+| `compressor` | `compressor_threshold` (0 dB), `compressor_ratio` (1), `compressor_attack` (1.0 ms), `compressor_release` (100 ms) |
+| `delay` | `delay_seconds` (0.5), `delay_feedback` (0.0), `delay_mix` (0.5) |
+
+Example — add a touch of reverb and a limiter:
+
+```json
+{
+  "text": "Hello world",
+  "voice": "en-US-GuyNeural",
+  "model": "alice",
+  "post_process": true,
+  "effects": {
+    "reverb": true, "reverb_wet_level": 0.25,
+    "limiter": true, "limiter_threshold": -3
+  }
+}
+```
+
+### Errors
+
+| Status | When |
+|--------|------|
+| `404` | The `model` name doesn't resolve to a `voices/<model>.pth`. |
+| `422` | A field fails validation (e.g. `index_rate` outside 0–1, empty `text`). |
+| `500` | Conversion failed (details in the response body). |
+
+---
+
+## `GET /voices`
+
+Lists what's installed and available.
+
+```bash
+curl localhost:8000/voices
+```
+
+```json
+{
+  "models": ["alice", "bob"],
+  "tts_voices": ["af-ZA-AdriNeural", "...", "zu-ZA-ThembaNeural"]
+}
+```
+
+- `models` — voice-conversion models found under `voices/` (by `.pth` stem).
+- `tts_voices` — every Edge-TTS base voice shortname you can pass as `voice`.
+
+---
+
+## `GET /health`
+
+Liveness plus the compute device that was selected.
+
+```bash
+curl localhost:8000/health
+```
+
+```json
+{ "status": "ok", "device": "mps" }
+```
+
+`device` is `cuda`, `mps` (Apple Metal), or `cpu`.
+
+---
+
+## Notes
+
+- **Requests are processed one at a time.** The underlying converter holds per-call
+  state and is guarded by a lock, so concurrent `POST /tts` calls queue rather than run
+  in parallel. Run multiple workers/instances if you need throughput.
+- **The base voice shapes prosody; the model shapes timbre.** Cadence and intonation come
+  from the Edge-TTS `voice`; the `.pth` model changes *who* it sounds like, not *how* it's
+  phrased. Choosing a base voice close to the target (and nudging `pitch`) gives the best
+  match.
+- **GPU is automatic** on Apple Silicon (PyTorch MPS) and CUDA; the optional FAISS index
+  search also uses the GPU (disable with `FAISS_USE_GPU=0`).
