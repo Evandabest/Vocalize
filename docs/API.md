@@ -1,6 +1,6 @@
 # vocalize API
 
-The service exposes three endpoints. The core one is `POST /tts`: you send text, a
+The service exposes four endpoints. The core one is `POST /tts`: you send text, a
 base Edge-TTS voice, and a voice-conversion model name, and you get back an audio file.
 
 Base URL in the examples below is `http://localhost:8000` (see the root README for how
@@ -136,6 +136,48 @@ Example — add a touch of reverb and a limiter:
 | `404` | The `model` name doesn't resolve to a `voices/<model>.pth`. |
 | `422` | A field fails validation (e.g. `index_rate` outside 0–1, empty `text`). |
 | `500` | Conversion failed (details in the response body). |
+
+---
+
+## `POST /voices`
+
+Downloads and installs a voice from an HTTPS Hugging Face ZIP download URL.
+The request waits for installation to finish; success returns `201 Created`.
+
+```bash
+curl -X POST localhost:8000/voices \
+  -H 'Content-Type: application/json' \
+  -d '{"url":"https://huggingface.co/Hazza1/DonaldTrump/resolve/main/Trump.zip#?download=true"}'
+```
+
+```json
+{"model": "Trump", "has_index": true}
+```
+
+- `url` (required): direct ZIP download URL on `huggingface.co`. URL fragments
+  such as `#?download=true` are ignored. HTTPS redirects to Hugging Face CDN
+  hosts (`*.huggingface.co` and `*.hf.co`) are supported. Private/gated
+  repositories requiring authentication are not supported.
+- `name` (optional): override the installed model name, e.g. `"name": "trump"`.
+  Defaults to the `.pth` filename without its extension. Names must start with a
+  letter or digit and contain only letters, digits, underscores or hyphens
+  (1–100 characters).
+
+The ZIP must contain exactly one nonempty `.pth` model and at most one nonempty
+`.index`, including files in nested folders. Other files are ignored. Files are
+installed as `voices/<name>/<name>.pth` and optionally `<name>.index`. The returned
+`model` appears in `GET /voices` and can be passed directly to `POST /tts`.
+Existing model names cannot be overwritten.
+
+Limits: 1 GiB download, 2 GiB total unpacked size, and 1000 archive entries.
+Unsafe archive paths and symbolic links are rejected. Installation is staged so
+failed downloads and invalid archives do not leave partially installed voices.
+
+Errors: `400` invalid URL/archive/model name, `409` existing voice, `413` size or
+file-count limit, `422` invalid request fields, `502` upstream download failure.
+This endpoint follows the service's existing unauthenticated access model;
+install models only from sources you trust, since `.pth` files are model data
+loaded by the inference engine.
 
 ---
 

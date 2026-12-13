@@ -23,7 +23,8 @@ from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 
 from vocalize import engine
-from vocalize.schemas import TTSRequest
+from vocalize.schemas import AddVoiceRequest, AddVoiceResponse, TTSRequest
+from vocalize.voice_install import VoiceInstallError, install_voice
 
 app = FastAPI(title="vocalize", summary="Text + voice model -> speech audio.")
 
@@ -65,6 +66,15 @@ def voices():
     """List installed voice models and the available Edge-TTS voices."""
     models = sorted({p.stem for p in VOICES_DIR.rglob("*.pth")})
     return {"models": models, "tts_voices": _tts_voice_names()}
+
+
+@app.post("/voices", status_code=201, response_model=AddVoiceResponse)
+async def add_voice(req: AddVoiceRequest):
+    """Install a voice model from a Hugging Face ZIP download."""
+    try:
+        return await run_in_threadpool(install_voice, req.url, req.name)
+    except VoiceInstallError as error:
+        raise HTTPException(status_code=error.status_code, detail=str(error))
 
 
 @app.post("/tts")

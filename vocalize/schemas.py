@@ -9,6 +9,19 @@ from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
 
+class AddVoiceRequest(BaseModel):
+    url: str = Field(..., description="HTTPS Hugging Face ZIP download URL.")
+    name: Optional[str] = Field(
+        None, pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$",
+        description="Optional model name; otherwise uses the .pth filename.",
+    )
+
+
+class AddVoiceResponse(BaseModel):
+    model: str
+    has_index: bool
+
+
 class TTSRequest(BaseModel):
     # --- required ---
     text: str = Field(..., min_length=1, description="Text to synthesize.")

@@ -97,6 +97,19 @@ Key parameters (defaults in parentheses):
 | `sid` | `0` | speaker id for multi-speaker models |
 | `post_process` + `effects` | `false` / — | pedalboard effects (reverb, delay, …) |
 
+### `POST /voices`
+Installs a voice from a Hugging Face ZIP link containing one `.pth` and an optional
+`.index`. Returns the installed model name for use with `/tts`.
+
+```bash
+curl -X POST localhost:8000/voices \
+  -H 'Content-Type: application/json' \
+  -d '{"url":"https://huggingface.co/Hazza1/DonaldTrump/resolve/main/Trump.zip#?download=true","name":"trump"}'
+```
+
+Returns `201` with `{"model":"trump","has_index":true}` when the archive includes
+an index. Omit `name` to use the `.pth` filename. Existing voices are not overwritten.
+
 ### `GET /voices`
 Lists installed voice models and available Edge-TTS voices.
 
