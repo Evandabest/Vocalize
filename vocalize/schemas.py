@@ -52,7 +52,7 @@ class TTSRequest(BaseModel):
     f0_autotune_strength: float = Field(1.0, ge=0.0, le=1.0)
     clean_audio: bool = False
     clean_strength: float = Field(0.5, ge=0.0, le=1.0)
-    export_format: Literal["wav", "mp3", "flac", "ogg", "m4a"] = "mp3"
+    export_format: Literal["wav", "mp3"] = "mp3"
     resample_sr: int = Field(0, ge=0)
     sid: int = Field(0, description="Speaker ID for multi-speaker models.")
     proposed_pitch: bool = False

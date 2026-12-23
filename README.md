@@ -2,7 +2,7 @@
 
 A small HTTP service that turns **text + a voice model** into a **speech audio file**.
 
-Send some text and the name of a voice model; get back an MP3 (or WAV/FLAC/OGG/M4A)
+Send some text and the name of a voice model; get back an MP3 (or WAV)
 of that text spoken in the target voice. No training, no UI — just inference.
 
 ## How it works
@@ -34,8 +34,6 @@ Requires Python 3.12 (the pinned `scipy` needs at least 3.12; `kokoro` does not 
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-
-# M4A export needs ffmpeg on the PATH (macOS: brew install ffmpeg).
 
 # Verify MP3 export support (needs libsndfile >= 1.1.0):
 python -c "import soundfile as sf; print(sf.__libsndfile_version__)"
@@ -127,7 +125,7 @@ Key parameters (defaults in parentheses):
 | `protect` | `0.5` | |
 | `clean_audio` / `clean_strength` | `false` / `0.5` | noise reduction |
 | `f0_autotune` / `f0_autotune_strength` | `false` / `1.0` | |
-| `export_format` | `mp3` | `wav` / `mp3` / `flac` / `ogg` / `m4a` |
+| `export_format` | `mp3` | `wav` / `mp3` |
 | `sid` | `0` | speaker id for multi-speaker models |
 | `post_process` + `effects` | `false` / — | pedalboard effects (reverb, delay, …) |
 

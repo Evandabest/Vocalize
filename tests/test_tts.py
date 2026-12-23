@@ -43,6 +43,11 @@ class EngineSelectionTests(unittest.TestCase):
                 self.assertEqual(self.post(**fields).status_code, 422, fields)
             synth.assert_not_called()
 
+    def test_only_wav_and_mp3_output_is_accepted(self):
+        for export_format in ("flac", "ogg", "m4a"):
+            response = self.post(voice="af_heart", export_format=export_format)
+            self.assertEqual(response.status_code, 422, export_format)
+
     def test_system_engine_is_rejected_off_macos(self):
         with patch.object(tts.sys, "platform", "linux"):
             with self.assertRaises(tts.UnsupportedVoiceError):

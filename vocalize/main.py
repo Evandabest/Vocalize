@@ -31,9 +31,6 @@ app = FastAPI(title="vocalize", summary="Text + voice model -> speech audio.")
 _MEDIA_TYPES = {
     "wav": "audio/wav",
     "mp3": "audio/mpeg",
-    "flac": "audio/flac",
-    "ogg": "audio/ogg",
-    "m4a": "audio/mp4",
 }
 
 
