@@ -1,7 +1,8 @@
-# vocalize API
+# Vocalize API
 
-The service exposes four endpoints. The core one is `POST /tts`: you send text, a
+The service exposes five endpoints. The core one is `POST /tts`: you send text, a
 base voice, and a voice-conversion model name, and you get back an audio file.
+`POST /tts/batch` does the same for a whole script, stitched into one file.
 
 Base URL in the examples below is `http://localhost:8000` (see the root README for how
 to run the server).
@@ -15,7 +16,7 @@ model, and returns the audio file directly (binary body, not JSON).
 
 - **Request:** `Content-Type: application/json`
 - **Response:** the audio file bytes, with `Content-Type` matching `export_format`
-  (`audio/mpeg` for MP3, `audio/wav`, etc.) and a `Content-Disposition` filename of
+  (`audio/mpeg` for MP3, `audio/wav` for WAV) and a `Content-Disposition` filename of
   `<model>.<ext>`.
 
 Only `text`, `voice`, and `model` are required. Every other field is optional and falls
@@ -163,6 +164,60 @@ Example — add a touch of reverb and a limiter:
 
 ---
 
+## `POST /tts/batch`
+
+Speaks a script one line at a time and returns a single stitched file. Each line is
+trimmed of silence, has its long inner pauses shortened and is brought to the same
+level, then the lines are joined in order with the gap you set after each. Those
+pauses set the cadence; intonation does not carry from one line to the next, so
+keep sentences that should flow together in one line.
+
+```bash
+curl -X POST localhost:8000/tts/batch \
+  -H 'Content-Type: application/json' \
+  -d '{
+        "voice": "en-US-AndrewNeural",
+        "model": "alice",
+        "pitch": -2,
+        "lines": [
+          {"id": "wires", "text": "Copper wires. More wires.", "rate": 14, "gap_after": 0.3},
+          {"id": "switch", "text": "Not one switch.", "rate": 4, "max_pause": 0.2}
+        ]
+      }' \
+  --output script.mp3
+```
+
+The body takes every `/tts` field except `text` and `tts_rate` (those settings apply
+to all lines), plus:
+
+| Field | Type | Default | Range | What it does |
+|-------|------|---------|-------|--------------|
+| `lines` | array | — | 1…200 items | The script, in order. |
+| `output` | string | `audio` | `audio` \| `zip` | `audio` returns the stitched file. `zip` also includes each line's file. |
+
+Each item of `lines`:
+
+| Field | Type | Default | Range | What it does |
+|-------|------|---------|-------|--------------|
+| `text` | string | — | non-empty | Required. |
+| `rate` | int | `0` | -100…100 | Speaking rate for this line, as `tts_rate` on `/tts`. |
+| `gap_after` | float | `0.15` | 0…10 s | Silence added after the line. |
+| `max_pause` | float | `0.12` | 0.02…10 s | Pauses inside the line longer than this are shortened to it. |
+| `id` | string \| null | `null` | letters, digits, `_`, `-`; up to 64 | Used in the line's filename inside a ZIP. |
+
+The stitched file starts with 0.06 s of silence and ends with 0.3 s after the last
+line's `gap_after`.
+
+A ZIP holds `<model>.<ext>` (stitched) and `lines/001_<id>.<ext>`, `lines/002_<id>.<ext>`
+and so on (just the number when there is no `id`). The line files are the converted
+takes as `/tts` would return them, before trimming and levelling.
+
+Errors are as for `/tts`; a failure while rendering names the line number, and no
+partial result is returned. The request stays open until every line is done, so
+allow a generous client timeout for long scripts.
+
+---
+
 ## `POST /voices`
 
 Downloads and installs a voice from an HTTPS Hugging Face ZIP download URL.
@@ -248,7 +303,7 @@ curl localhost:8000/health
 ## Notes
 
 - **Requests are processed one at a time.** The underlying converter holds per-call
-  state and is guarded by a lock, so concurrent `POST /tts` calls queue rather than run
+  state and is guarded by a lock, so concurrent `POST /tts` and `/tts/batch` conversions queue rather than run
   in parallel. Run multiple workers/instances if you need throughput.
 - **The base voice shapes prosody; the model shapes timbre.** Cadence and intonation come
   from the base `voice`; the `.pth` model changes *who* it sounds like, not *how* it's

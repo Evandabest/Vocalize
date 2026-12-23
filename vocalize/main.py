@@ -9,6 +9,7 @@ import json
 import os
 import sys
 import uuid
+import zipfile
 from functools import lru_cache
 
 from vocalize.config import PROJECT_ROOT, TMP_DIR, VOICES_DIR
@@ -23,7 +24,14 @@ from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 
 from vocalize import engine, tts as tts_engines
-from vocalize.schemas import AddVoiceRequest, AddVoiceResponse, TTSRequest
+from vocalize.stitch import stitch
+from vocalize.schemas import (
+    AddVoiceRequest,
+    AddVoiceResponse,
+    BatchRequest,
+    TTSRequest,
+    VoiceSettings,
+)
 from vocalize.voice_install import VoiceInstallError, install_voice
 
 app = FastAPI(title="vocalize", summary="Text + voice model -> speech audio.")
@@ -79,42 +87,113 @@ async def add_voice(req: AddVoiceRequest):
         raise HTTPException(status_code=error.status_code, detail=str(error))
 
 
-@app.post("/tts")
-async def tts(req: TTSRequest):
-    # Fail fast if the requested voice model isn't installed.
+async def _resolve(req: VoiceSettings) -> str:
+    """Fail fast on a missing model or voice; return the voice name to use."""
     try:
         engine.resolve_model(req.model)
     except FileNotFoundError as error:
         raise HTTPException(status_code=404, detail=str(error))
     try:
-        voice = await run_in_threadpool(
+        return await run_in_threadpool(
             tts_engines.resolve_voice, req.engine, req.voice
         )
     except tts_engines.UnsupportedVoiceError as error:
         raise HTTPException(status_code=422, detail=str(error))
 
-    job = uuid.uuid4().hex
-    out_wav = str(TMP_DIR / f"{job}.wav")
 
+async def _render(req: TTSRequest, voice: str, base: str) -> str:
+    """Speak and convert one piece of text; scratch files start with ``base``."""
     # Stage 1 (TTS) is async I/O; stage 2 (conversion) is CPU/GPU-bound and
     # runs in a worker thread so it doesn't block the event loop.
     try:
         tts_path = await tts_engines.synthesize(
-            req.engine, req.text, voice, req.tts_rate, str(TMP_DIR / f"{job}_tts")
+            req.engine, req.text, voice, req.tts_rate, f"{base}_tts"
         )
     except Exception as error:
-        _cleanup(job)
         raise HTTPException(status_code=500, detail=f"Text-to-speech failed: {error}")
     try:
-        final = await run_in_threadpool(engine.convert, tts_path, out_wav, req)
+        return await run_in_threadpool(engine.convert, tts_path, f"{base}.wav", req)
     except Exception as error:
-        _cleanup(job)
         raise HTTPException(status_code=500, detail=f"Conversion failed: {error}")
 
-    ext = req.export_format.lower()
+
+def _send(path: str, job: str, filename: str, media_type: str) -> FileResponse:
     return FileResponse(
-        final,
-        media_type=_MEDIA_TYPES.get(ext, "application/octet-stream"),
-        filename=f"{req.model}.{ext}",
+        path,
+        media_type=media_type,
+        filename=filename,
         background=BackgroundTask(_cleanup, job),
     )
+
+
+@app.post("/tts")
+async def tts(req: TTSRequest):
+    voice = await _resolve(req)
+    job = uuid.uuid4().hex
+    try:
+        final = await _render(req, voice, str(TMP_DIR / job))
+    except BaseException:
+        _cleanup(job)
+        raise
+    ext = req.export_format
+    return _send(final, job, f"{req.model}.{ext}", _MEDIA_TYPES[ext])
+
+
+def _write_zip(zip_path: str, files: list) -> None:
+    # Audio barely compresses, so the files are only stored.
+    with zipfile.ZipFile(zip_path, "w") as archive:
+        for path, name in files:
+            archive.write(path, name)
+
+
+@app.post("/tts/batch")
+async def tts_batch(req: BatchRequest):
+    """Speak a script line by line and return it stitched into one file."""
+    voice = await _resolve(req)
+    job = uuid.uuid4().hex
+    base = str(TMP_DIR / job)
+    ext = req.export_format
+    settings = req.model_dump(exclude={"lines", "output"})
+    try:
+        takes, line_files = [], []
+        for number, line in enumerate(req.lines, 1):
+            # Lines are always converted to WAV so stitching is lossless.
+            single = TTSRequest(
+                **{**settings, "export_format": "wav"},
+                text=line.text,
+                tts_rate=line.rate,
+            )
+            try:
+                wav = await _render(single, voice, f"{base}_{number}")
+            except HTTPException as error:
+                detail = f"Line {number}: {error.detail}"
+                raise HTTPException(status_code=error.status_code, detail=detail)
+            takes.append((wav, line.gap_after, line.max_pause))
+
+            if req.output == "zip":
+                if ext == "mp3":
+                    wav = await run_in_threadpool(
+                        engine.encode_mp3, wav, f"{base}_{number}.mp3"
+                    )
+                label = f"_{line.id}" if line.id else ""
+                line_files.append((wav, f"lines/{number:03d}{label}.{ext}"))
+
+        final = f"{base}.wav"
+        await run_in_threadpool(stitch, takes, final)
+        if ext == "mp3":
+            final = await run_in_threadpool(engine.encode_mp3, final, f"{base}.mp3")
+        if req.output == "audio":
+            return _send(final, job, f"{req.model}.{ext}", _MEDIA_TYPES[ext])
+
+        zip_path = f"{base}.zip"
+        files = [(final, f"{req.model}.{ext}"), *line_files]
+        await run_in_threadpool(_write_zip, zip_path, files)
+        return _send(zip_path, job, f"{req.model}.zip", "application/zip")
+    except HTTPException:
+        _cleanup(job)
+        raise
+    except BaseException as error:
+        _cleanup(job)
+        if not isinstance(error, Exception):
+            raise
+        raise HTTPException(status_code=500, detail=f"Stitching failed: {error}")

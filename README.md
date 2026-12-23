@@ -1,13 +1,14 @@
-# vocalize
+# Vocalize
 
 A small HTTP service that turns **text + a voice model** into a **speech audio file**.
 
 Send some text and the name of a voice model; get back an MP3 (or WAV)
-of that text spoken in the target voice. No training, no UI — just inference.
+of that text spoken in the target voice. A whole script can also be sent line by line
+and returned as one file with the pauses you set. No training, no UI — just inference.
 
 ## How it works
 
-Two stages behind a single request:
+Two stages behind each request:
 
 1. **Text-to-speech** — one of three engines renders neutral speech from your text:
    [Edge-TTS](https://github.com/rany2/edge-tts) (default, online),
@@ -25,6 +26,8 @@ vocalize/            API package (FastAPI app, engine, schema, config)
 rvc/                 inference-only RVC engine (see Credits)
 voices/              your voice models: <name>.pth (+ optional <name>.index)
 scripts/             model downloader + Metal FAISS build
+docs/                API reference
+tests/               tests
 ```
 
 ## Setup
@@ -50,7 +53,7 @@ Put your voice models in `voices/`, e.g. `voices/alice.pth` (and, if you have on
 
 ### TTS engines
 
-Pick the base voice with `engine` and `voice` on `/tts`:
+Pick the base voice with `engine` and `voice` on `/tts` or `/tts/batch`:
 
 | `engine` | Runs | Example `voice` | Notes |
 |----------|------|-----------------|-------|
@@ -128,6 +131,22 @@ Key parameters (defaults in parentheses):
 | `export_format` | `mp3` | `wav` / `mp3` |
 | `sid` | `0` | speaker id for multi-speaker models |
 | `post_process` + `effects` | `false` / — | pedalboard effects (reverb, delay, …) |
+
+### `POST /tts/batch`
+Speaks a script line by line and returns it stitched into one WAV or MP3, with the
+pauses you set. Takes the same voice settings as `/tts`, with `lines` instead of
+`text` and `tts_rate`.
+
+```bash
+curl -X POST localhost:8000/tts/batch \
+  -H 'Content-Type: application/json' \
+  -d '{"engine":"kokoro","voice":"am_michael","model":"alice","lines":[
+        {"text":"Copper wires. More wires.","rate":10,"gap_after":0.3},
+        {"text":"Not one switch."}]}' \
+  --output script.mp3
+```
+
+Add `"output":"zip"` to get each line's file alongside the stitched one.
 
 ### `POST /voices`
 Installs a voice from a Hugging Face ZIP link containing one `.pth` and an optional

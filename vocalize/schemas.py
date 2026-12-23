@@ -22,9 +22,9 @@ class AddVoiceResponse(BaseModel):
     has_index: bool
 
 
-class TTSRequest(BaseModel):
-    # --- required ---
-    text: str = Field(..., min_length=1, description="Text to synthesize.")
+class VoiceSettings(BaseModel):
+    """Settings shared by /tts and /tts/batch."""
+
     voice: str = Field(
         ...,
         description=(
@@ -38,7 +38,6 @@ class TTSRequest(BaseModel):
 
     # --- text-to-speech ---
     engine: Literal["edge", "kokoro", "system"] = "edge"
-    tts_rate: int = Field(0, ge=-100, le=100, description="Speech rate percent.")
 
     # --- core voice conversion ---
     pitch: int = Field(0, description="Pitch shift in semitones.")
@@ -69,3 +68,23 @@ class TTSRequest(BaseModel):
             "e.g. {'reverb': true, 'reverb_wet_level': 0.3}."
         ),
     )
+
+
+class TTSRequest(VoiceSettings):
+    text: str = Field(..., min_length=1, description="Text to synthesize.")
+    tts_rate: int = Field(0, ge=-100, le=100, description="Speech rate percent.")
+
+
+class BatchLine(BaseModel):
+    text: str = Field(..., min_length=1, description="One thought to speak.")
+    id: Optional[str] = Field(
+        None, pattern=r"^[A-Za-z0-9_-]{1,64}$", description="Names the line's file in a ZIP."
+    )
+    rate: int = Field(0, ge=-100, le=100, description="Speech rate percent.")
+    gap_after: float = Field(0.15, ge=0.0, le=10.0, description="Seconds of silence after.")
+    max_pause: float = Field(0.12, ge=0.02, le=10.0, description="Longest pause inside.")
+
+
+class BatchRequest(VoiceSettings):
+    lines: list[BatchLine] = Field(..., min_length=1, max_length=200)
+    output: Literal["audio", "zip"] = "audio"

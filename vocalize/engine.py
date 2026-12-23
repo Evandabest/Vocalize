@@ -11,7 +11,7 @@ import os
 import threading
 
 from vocalize.config import VOICES_DIR
-from vocalize.schemas import TTSRequest
+from vocalize.schemas import VoiceSettings
 
 _converter = None
 _converter_lock = threading.Lock()
@@ -59,7 +59,15 @@ def resolve_model(model_name: str):
     return str(pth), (str(index) if index and index.exists() else "")
 
 
-def convert(tts_path: str, out_wav_path: str, req: TTSRequest) -> str:
+def encode_mp3(wav_path: str, mp3_path: str) -> str:
+    """Encode a WAV the same way single conversions are encoded."""
+    _get_converter().convert_audio_format(wav_path, mp3_path, "MP3")
+    if not os.path.isfile(mp3_path):
+        raise RuntimeError("Could not encode mp3 audio.")
+    return mp3_path
+
+
+def convert(tts_path: str, out_wav_path: str, req: VoiceSettings) -> str:
     """Stage 2: apply the voice model to the TTS audio and export the file.
 
     Returns the path to the final exported file (extension per req.export_format).
