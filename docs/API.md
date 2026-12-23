@@ -193,7 +193,7 @@ to all lines), plus:
 | Field | Type | Default | Range | What it does |
 |-------|------|---------|-------|--------------|
 | `lines` | array | — | 1…200 items | The script, in order. |
-| `output` | string | `audio` | `audio` \| `zip` | `audio` returns the stitched file. `zip` also includes each line's file. |
+| `output` | string | `audio` | `audio` \| `zip` | `audio` returns the stitched file. `zip` also includes each line's file and a `manifest.json`. |
 
 Each item of `lines`:
 
@@ -211,6 +211,24 @@ line's `gap_after`.
 A ZIP holds `<model>.<ext>` (stitched) and `lines/001_<id>.<ext>`, `lines/002_<id>.<ext>`
 and so on (just the number when there is no `id`). The line files are the converted
 takes as `/tts` would return them, before trimming and levelling.
+
+`manifest.json` says where each line landed in the stitched file:
+
+```json
+{
+  "file": "alice.mp3",
+  "sample_rate": 44100,
+  "lines": [
+    {"id": "wires", "file": "lines/001_wires.mp3", "start": 0.06, "end": 1.83},
+    {"id": "switch", "file": "lines/002_switch.mp3", "start": 2.13, "end": 3.02}
+  ]
+}
+```
+
+`start` and `end` are seconds in the stitched file, covering the line after trimming
+and pause shortening, without the gap that follows. `sample_rate` is that of the
+stitched file. `id` is `null` for lines sent without one. There are no word timings,
+and the plain `audio` output carries no positions.
 
 Errors are as for `/tts`; a failure while rendering names the line number, and no
 partial result is returned. The request stays open until every line is done, so

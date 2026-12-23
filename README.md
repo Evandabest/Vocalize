@@ -146,7 +146,8 @@ curl -X POST localhost:8000/tts/batch \
   --output script.mp3
 ```
 
-Add `"output":"zip"` to get each line's file alongside the stitched one.
+Add `"output":"zip"` to get each line's file alongside the stitched one, plus a
+`manifest.json` saying where each line starts and ends.
 
 ### `POST /voices`
 Installs a voice from a Hugging Face ZIP link containing one `.pth` and an optional

@@ -1,4 +1,5 @@
 import io
+import json
 import shutil
 import sys
 import tempfile
@@ -84,6 +85,24 @@ class BatchTests(unittest.TestCase):
         )
         self.assertEqual(list(self.folder.iterdir()), [])
 
+    def test_manifest_marks_where_each_line_lands(self):
+        import numpy as np
+        import soundfile as sf
+
+        response = self.post(
+            [{"text": "one", "gap_after": 0.5}, {"text": "two"}],
+            output="zip",
+            export_format="wav",
+        )
+        with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+            audio, rate = sf.read(io.BytesIO(archive.read("m.wav")))
+            first, second = json.loads(archive.read("manifest.json"))["lines"]
+        self.assertAlmostEqual(first["start"], 0.06, delta=0.001)
+        self.assertAlmostEqual(second["start"] - first["end"], 0.5, delta=0.001)
+        self.assertAlmostEqual(len(audio) / rate - second["end"], 0.15 + 0.3, delta=0.001)
+        gap = audio[int(first["end"] * rate) + 1 : int(second["start"] * rate) - 1]
+        self.assertEqual(np.abs(gap).max(), 0)
+
     def test_zip_holds_the_stitched_file_and_each_line(self):
         for ext in ("wav", "mp3"):
             response = self.post(
@@ -95,8 +114,12 @@ class BatchTests(unittest.TestCase):
             with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
                 self.assertEqual(
                     archive.namelist(),
-                    [f"m.{ext}", f"lines/001_intro.{ext}", f"lines/002.{ext}"],
+                    [f"m.{ext}", f"lines/001_intro.{ext}", f"lines/002.{ext}", "manifest.json"],
                 )
+                manifest = json.loads(archive.read("manifest.json"))
+            self.assertEqual(manifest["file"], f"m.{ext}")
+            self.assertEqual(manifest["sample_rate"], SR)
+            self.assertEqual([line["id"] for line in manifest["lines"]], ["intro", None])
         self.assertEqual(list(self.folder.iterdir()), [])
 
     def test_failed_line_is_named_and_leaves_nothing_behind(self):

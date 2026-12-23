@@ -62,20 +62,30 @@ def _tighten(y: np.ndarray, sr: int, max_pause: float) -> np.ndarray:
     return out
 
 
-def stitch(takes: list, out_path: str) -> None:
-    """Write ``takes``, a list of (wav path, gap_after, max_pause), as one WAV."""
+def stitch(takes: list, out_path: str) -> list:
+    """Write ``takes``, a list of (wav path, gap_after, max_pause), as one WAV.
+
+    Returns each line's (start, end) in the joined file, in seconds. The span is
+    the line after trimming and pause shortening, without the gap that follows.
+    """
     sr = None
     pieces = []
+    spans = []
+    position = 0  # samples written so far
     for path, gap_after, max_pause in takes:
         y, rate = sf.read(path, dtype="float32")
         y = y if y.ndim == 1 else y.mean(axis=1)
         if sr is None:
             sr = rate
             pieces.append(np.zeros(int(_LEAD_SECONDS * sr), np.float32))
+            position = len(pieces[0])
         elif rate != sr:
             raise ValueError("lines have different sample rates")
-        pieces.append(_tighten(y, sr, max_pause))
-        pieces.append(np.zeros(int(gap_after * sr), np.float32))
+        line = _tighten(y, sr, max_pause)
+        gap = np.zeros(int(gap_after * sr), np.float32)
+        spans.append((position / sr, (position + len(line)) / sr))
+        position += len(line) + len(gap)
+        pieces += [line, gap]
     pieces.append(np.zeros(int(_TAIL_SECONDS * sr), np.float32))
 
     out = np.concatenate(pieces)
@@ -83,3 +93,4 @@ def stitch(takes: list, out_path: str) -> None:
     if peak > _PEAK:  # scale the whole take so levelled lines stay matched
         out *= _PEAK / peak
     sf.write(out_path, out, sr)
+    return spans

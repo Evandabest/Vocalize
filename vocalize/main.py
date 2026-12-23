@@ -139,11 +139,12 @@ async def tts(req: TTSRequest):
     return _send(final, job, f"{req.model}.{ext}", _MEDIA_TYPES[ext])
 
 
-def _write_zip(zip_path: str, files: list) -> None:
+def _write_zip(zip_path: str, files: list, manifest: dict) -> None:
     # Audio barely compresses, so the files are only stored.
     with zipfile.ZipFile(zip_path, "w") as archive:
         for path, name in files:
             archive.write(path, name)
+        archive.writestr("manifest.json", json.dumps(manifest, indent=2))
 
 
 @app.post("/tts/batch")
@@ -179,7 +180,7 @@ async def tts_batch(req: BatchRequest):
                 line_files.append((wav, f"lines/{number:03d}{label}.{ext}"))
 
         final = f"{base}.wav"
-        await run_in_threadpool(stitch, takes, final)
+        spans = await run_in_threadpool(stitch, takes, final)
         if ext == "mp3":
             final = await run_in_threadpool(engine.encode_mp3, final, f"{base}.mp3")
         if req.output == "audio":
@@ -187,7 +188,20 @@ async def tts_batch(req: BatchRequest):
 
         zip_path = f"{base}.zip"
         files = [(final, f"{req.model}.{ext}"), *line_files]
-        await run_in_threadpool(_write_zip, zip_path, files)
+        manifest = {
+            "file": f"{req.model}.{ext}",
+            "sample_rate": await run_in_threadpool(engine.sample_rate, final),
+            "lines": [
+                {
+                    "id": line.id,
+                    "file": name,
+                    "start": round(start, 4),
+                    "end": round(end, 4),
+                }
+                for line, (_, name), (start, end) in zip(req.lines, line_files, spans)
+            ],
+        }
+        await run_in_threadpool(_write_zip, zip_path, files, manifest)
         return _send(zip_path, job, f"{req.model}.zip", "application/zip")
     except HTTPException:
         _cleanup(job)

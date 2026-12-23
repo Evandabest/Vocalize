@@ -67,6 +67,13 @@ def encode_mp3(wav_path: str, mp3_path: str) -> str:
     return mp3_path
 
 
+def sample_rate(path: str) -> int:
+    """Sample rate of an audio file."""
+    import soundfile as sf
+
+    return sf.info(path).samplerate
+
+
 def convert(tts_path: str, out_wav_path: str, req: VoiceSettings) -> str:
     """Stage 2: apply the voice model to the TTS audio and export the file.
 
