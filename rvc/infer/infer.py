@@ -1,6 +1,7 @@
 import os
 import sys
 import soxr
+import subprocess
 import time
 import torch
 import librosa
@@ -101,6 +102,16 @@ class VoiceConverter:
             output_path (str): Path to the output audio file.
             output_format (str): Desired audio format (e.g., "WAV", "MP3").
         """
+        if output_format == "M4A":
+            # libsndfile cannot write M4A, so ffmpeg encodes it.
+            subprocess.run(
+                [
+                    "ffmpeg", "-y", "-loglevel", "error", "-i", input_path,
+                    "-c:a", "aac", "-b:a", "192k", output_path,
+                ],
+                check=True,
+            )
+            return output_path
         try:
             if output_format != "WAV":
                 print(f"Saving audio as {output_format}...")

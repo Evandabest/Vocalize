@@ -7,6 +7,7 @@ because it holds mutable per-call state it is guarded by a lock so conversions
 run one at a time.
 """
 
+import os
 import threading
 
 from vocalize.config import VOICES_DIR
@@ -98,4 +99,8 @@ def convert(tts_path: str, out_wav_path: str, req: TTSRequest) -> str:
     # convert_audio always writes the WAV, then a formatted copy for non-WAV.
     if req.export_format.lower() == "wav":
         return out_wav_path
-    return out_wav_path[:-4] + f".{req.export_format.lower()}"
+    final_path = out_wav_path[:-4] + f".{req.export_format.lower()}"
+    # The converter only logs some encoding errors, so check the file exists.
+    if not os.path.isfile(final_path):
+        raise RuntimeError(f"Could not encode {req.export_format} audio.")
+    return final_path

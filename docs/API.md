@@ -115,7 +115,7 @@ curl -X POST localhost:8000/tts \
 | `clean_strength` | float | `0.5` | 0.0…1.0 | Aggressiveness of `clean_audio` (only when enabled). Higher removes more noise but risks artifacts. |
 | `split_audio` | bool | `false` | — | Splits long input into chunks for conversion, then stitches them. Can help very long inputs; usually unnecessary. |
 | `resample_sr` | int | `0` | Hz | Force an output sample rate. `0` keeps the model's native rate (recommended). |
-| `export_format` | string | `mp3` | `wav` \| `mp3` \| `flac` \| `ogg` \| `m4a` | Output container/codec. Non-WAV formats are encoded via libsndfile (needs ≥ 1.1 for MP3). |
+| `export_format` | string | `mp3` | `wav` \| `mp3` \| `flac` \| `ogg` \| `m4a` | Output container/codec. MP3, FLAC and OGG are encoded via libsndfile (needs ≥ 1.1 for MP3); M4A needs `ffmpeg` on the server's `PATH`. |
 
 ### Post-processing effects (optional)
 

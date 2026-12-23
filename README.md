@@ -35,6 +35,8 @@ Requires Python 3.12 (the pinned `scipy` needs at least 3.12; `kokoro` does not 
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 
+# M4A export needs ffmpeg on the PATH (macOS: brew install ffmpeg).
+
 # Verify MP3 export support (needs libsndfile >= 1.1.0):
 python -c "import soundfile as sf; print(sf.__libsndfile_version__)"
 
