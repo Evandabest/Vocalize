@@ -84,6 +84,13 @@ curl -X POST localhost:8000/tts \
 | `engine` | string | `edge` | `edge` \| `kokoro` \| `system` | Which text-to-speech engine renders the base voice. |
 | `tts_rate` | int | `0` | -100…100 | Speaking rate of the base voice, as a percent delta. `-50` = half-speed-ish (slower), `+50` = faster. `kokoro` and `system` treat anything below `-50` as `-50`. Affects pacing only, before conversion. |
 
+| `fallback` | bool | `true` | — | With `engine: "edge"`, use Kokoro if Edge-TTS fails. |
+| `fallback_voice` | string \| null | `null` | a Kokoro voice | Voice to fall back to. Picked from `voice` when omitted. |
+
+#### Fallback
+
+If Edge-TTS fails (offline, service rejecting requests), the text is spoken by Kokoro instead and the request still succeeds. Without `fallback_voice`, the Kokoro voice matches the language and gender of `voice`: for example `en-US-AndrewNeural` becomes `am_michael` and `en-GB-SoniaNeural` becomes `bf_emma`. There is no automatic match for unsupported languages, French male voices or unknown voice names, so those return the Edge error. In a batch, all lines are redone with Kokoro, so one file never mixes speakers. The response header `X-TTS-Engine` names the engine used (`edge`, `kokoro` or `system`), as does `engine` in a batch `manifest.json`. Pre-fetch Kokoro with `python scripts/download_models.py --kokoro` so the fallback also works offline.
+
 #### Engines
 
 - **`edge`** — Microsoft Edge-TTS. Online: the text is sent to Microsoft. `voice` is a shortname such as `en-US-GuyNeural`.
@@ -217,6 +224,7 @@ takes as `/tts` would return them, before trimming and levelling.
 ```json
 {
   "file": "alice.mp3",
+  "engine": "edge",
   "sample_rate": 44100,
   "lines": [
     {"id": "wires", "file": "lines/001_wires.mp3", "start": 0.06, "end": 1.83},

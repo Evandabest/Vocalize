@@ -61,6 +61,10 @@ Pick the base voice with `engine` and `voice` on `/tts` or `/tts/batch`:
 | `kokoro` | locally, on CPU | `af_heart` | English, Spanish, French, Hindi, Italian, Portuguese |
 | `system` | locally, via `say` | `Daniel` | macOS hosts only; uses the voices installed on the server |
 
+If Edge-TTS fails, the request is spoken by a similar Kokoro voice instead, and the
+`X-TTS-Engine` response header says which engine was used. Send `"fallback": false`
+to get an error instead.
+
 With `kokoro` or `system`, synthesis works offline once the models are downloaded.
 More macOS voices, including higher-quality ones, can be added under
 System Settings → Accessibility → Spoken Content.

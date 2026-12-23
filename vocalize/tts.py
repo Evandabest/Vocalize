@@ -10,10 +10,14 @@ Three engines share one entry point, :func:`synthesize`:
 have no useful equivalent of -100%, so they clamp at :data:`MIN_LOCAL_RATE`.
 """
 
+import json
+import logging
 import re
 import subprocess
 import sys
 import threading
+from functools import lru_cache
+from pathlib import Path
 
 import edge_tts
 from fastapi.concurrency import run_in_threadpool
@@ -40,6 +44,21 @@ MIN_LOCAL_RATE = -50
 _SAY_DEFAULT_WPM = 175
 _SAY_LINE = re.compile(r"^(.+?)\s+[a-z]{2,3}[_-]\w+\s+#")
 
+_EDGE_VOICES_FILE = (
+    Path(__file__).resolve().parent.parent / "rvc" / "lib" / "tools" / "tts_voices.json"
+)
+# Kokoro stand-in for an Edge voice, by locale (or language) and gender.
+_FALLBACKS = {
+    "en-GB": {"Female": "bf_emma", "Male": "bm_george"},
+    "en": {"Female": "af_heart", "Male": "am_michael"},
+    "es": {"Female": "ef_dora", "Male": "em_alex"},
+    "fr": {"Female": "ff_siwis"},
+    "hi": {"Female": "hf_alpha", "Male": "hm_omega"},
+    "it": {"Female": "if_sara", "Male": "im_nicola"},
+    "pt": {"Female": "pf_dora", "Male": "pm_alex"},
+}
+
+_log = logging.getLogger("uvicorn.error")
 _kokoro_model = None
 _kokoro_pipelines = {}
 _kokoro_lock = threading.Lock()
@@ -47,6 +66,28 @@ _kokoro_lock = threading.Lock()
 
 class UnsupportedVoiceError(ValueError):
     """The requested voice or engine is not available on this server."""
+
+
+class SpeechError(RuntimeError):
+    """Text-to-speech failed on one item; ``number`` counts from 1."""
+
+    def __init__(self, number: int, message: str):
+        super().__init__(message)
+        self.number = number
+
+
+@lru_cache(maxsize=1)
+def _edge_genders() -> dict:
+    with open(_EDGE_VOICES_FILE, "r", encoding="utf-8") as f:
+        return {v["ShortName"]: v["Gender"] for v in json.load(f)}
+
+
+def fallback_voice(edge_voice: str):
+    """The Kokoro voice closest to an Edge voice, or None if there is none."""
+    gender = _edge_genders().get(edge_voice)
+    parts = edge_voice.split("-")
+    choices = _FALLBACKS.get("-".join(parts[:2])) or _FALLBACKS.get(parts[0], {})
+    return choices.get(gender)
 
 
 def system_voices() -> tuple:
@@ -97,6 +138,37 @@ async def synthesize(engine: str, text: str, voice: str, rate: int, out_base: st
     speed = 1 + max(rate, MIN_LOCAL_RATE) / 100
     await run_in_threadpool(render, text, voice, speed, out_path)
     return out_path
+
+
+async def speak(engine: str, voice: str, items: list, fallback: str = None):
+    """Render ``items``, a list of (text, rate, out_base), in one voice.
+
+    If Edge-TTS fails and ``fallback`` names a Kokoro voice, every item is
+    rendered again with Kokoro, so one request never mixes two speakers.
+    Returns (engine used, paths).
+    """
+
+    async def render(engine, voice):
+        paths = []
+        for number, (text, rate, out_base) in enumerate(items, 1):
+            try:
+                paths.append(await synthesize(engine, text, voice, rate, out_base))
+            except Exception as error:
+                raise SpeechError(number, str(error)) from error
+        return paths
+
+    try:
+        return engine, await render(engine, voice)
+    except SpeechError as error:
+        if engine != "edge" or not fallback:
+            raise
+        _log.warning("Edge-TTS failed (%s); using Kokoro voice %s.", error, fallback)
+        try:
+            return "kokoro", await render("kokoro", fallback)
+        except SpeechError as second:
+            raise SpeechError(
+                second.number, f"Edge: {error}; Kokoro fallback: {second}"
+            ) from second
 
 
 def _say(text: str, voice: str, speed: float, out_path: str) -> None:

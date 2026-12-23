@@ -38,6 +38,10 @@ class VoiceSettings(BaseModel):
 
     # --- text-to-speech ---
     engine: Literal["edge", "kokoro", "system"] = "edge"
+    fallback: bool = Field(True, description="Use Kokoro if Edge-TTS fails.")
+    fallback_voice: Optional[str] = Field(
+        None, description="Kokoro voice to fall back to; picked from 'voice' if omitted."
+    )
 
     # --- core voice conversion ---
     pitch: int = Field(0, description="Pitch shift in semitones.")
