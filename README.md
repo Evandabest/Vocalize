@@ -9,7 +9,10 @@ of that text spoken in the target voice. No training, no UI — just inference.
 
 Two stages behind a single request:
 
-1. **Text-to-speech** — [Edge-TTS](https://github.com/rany2/edge-tts) renders neutral speech from your text.
+1. **Text-to-speech** — one of three engines renders neutral speech from your text:
+   [Edge-TTS](https://github.com/rany2/edge-tts) (default, online),
+   [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (local model) or the
+   built-in macOS voices (local).
 2. **Voice conversion** — a Retrieval-based Voice Conversion (RVC) model (`.pth`) converts that speech into the target voice, then the result is exported to your chosen format.
 
 The heavy compute (speaker embedder, pitch extraction, synthesizer) runs on **PyTorch**;
@@ -26,6 +29,8 @@ scripts/             model downloader + Metal FAISS build
 
 ## Setup
 
+Requires Python 3.11 or 3.12 (`kokoro` does not support 3.13).
+
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
@@ -35,10 +40,27 @@ python -c "import soundfile as sf; print(sf.__libsndfile_version__)"
 
 # Fetch the shared support models (ContentVec embedder + RMVPE pitch predictor):
 python scripts/download_models.py
+
+# Optional: pre-fetch the Kokoro model and voices (otherwise fetched on first use):
+python scripts/download_models.py --kokoro
 ```
 
 Put your voice models in `voices/`, e.g. `voices/alice.pth` (and, if you have one,
 `voices/alice.index`). They are referenced by name (`"model": "alice"`).
+
+### TTS engines
+
+Pick the base voice with `engine` and `voice` on `/tts`:
+
+| `engine` | Runs | Example `voice` | Notes |
+|----------|------|-----------------|-------|
+| `edge` (default) | Microsoft's online service | `en-US-AriaNeural` | your text is sent to Microsoft |
+| `kokoro` | locally, on CPU | `af_heart` | English, Spanish, French, Hindi, Italian, Portuguese |
+| `system` | locally, via `say` | `Daniel` | macOS hosts only; uses the voices installed on the server |
+
+With `kokoro` or `system`, synthesis works offline once the models are downloaded.
+More macOS voices, including higher-quality ones, can be added under
+System Settings → Accessibility → Spoken Content.
 
 ### Apple Silicon GPU
 
@@ -78,14 +100,24 @@ curl -X POST localhost:8000/tts \
   --output out.mp3
 ```
 
+The same request with a Kokoro base voice:
+
+```bash
+curl -X POST localhost:8000/tts \
+  -H 'Content-Type: application/json' \
+  -d '{"text":"Hello world","engine":"kokoro","voice":"af_heart","model":"alice"}' \
+  --output out.mp3
+```
+
 Key parameters (defaults in parentheses):
 
 | Field | Default | Notes |
 |-------|---------|-------|
 | `text` | — | required |
-| `voice` | — | required; Edge-TTS shortname (see `GET /voices`) |
+| `engine` | `edge` | `edge` / `kokoro` / `system` |
+| `voice` | — | required; a voice of the chosen engine (see `GET /voices`) |
 | `model` | — | required; resolves to `voices/<model>.pth` |
-| `tts_rate` | `0` | speech rate %, -100..100 |
+| `tts_rate` | `0` | speech rate %, -100..100 (`kokoro` / `system` stop at -50) |
 | `pitch` | `0` | semitones |
 | `f0_method` | `rmvpe` | `rmvpe` / `crepe` / `crepe-tiny` / `fcpe` |
 | `index_rate` | `0.75` | retrieval blend (needs a `.index`) |
@@ -111,7 +143,7 @@ Returns `201` with `{"model":"trump","has_index":true}` when the archive include
 an index. Omit `name` to use the `.pth` filename. Existing voices are not overwritten.
 
 ### `GET /voices`
-Lists installed voice models and available Edge-TTS voices.
+Lists installed voice models and the base voices of each TTS engine.
 
 ### `GET /health`
 Reports status and the selected compute device (`cuda` / `mps` / `cpu`).

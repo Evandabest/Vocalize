@@ -1,7 +1,7 @@
 # vocalize API
 
 The service exposes four endpoints. The core one is `POST /tts`: you send text, a
-base Edge-TTS voice, and a voice-conversion model name, and you get back an audio file.
+base voice, and a voice-conversion model name, and you get back an audio file.
 
 Base URL in the examples below is `http://localhost:8000` (see the root README for how
 to run the server).
@@ -48,6 +48,22 @@ curl -X POST localhost:8000/tts \
   --output out.wav
 ```
 
+### Local engines
+
+```bash
+# Kokoro
+curl -X POST localhost:8000/tts \
+  -H 'Content-Type: application/json' \
+  -d '{"text":"Hello world","engine":"kokoro","voice":"am_michael","model":"alice"}' \
+  --output out.mp3
+
+# macOS system voice
+curl -X POST localhost:8000/tts \
+  -H 'Content-Type: application/json' \
+  -d '{"text":"Hello world","engine":"system","voice":"Daniel","model":"alice"}' \
+  --output out.mp3
+```
+
 ---
 
 ## Parameter reference
@@ -57,14 +73,21 @@ curl -X POST localhost:8000/tts \
 | Field | Type | Description |
 |-------|------|-------------|
 | `text` | string | The text to speak. Must be non-empty. Long multi-paragraph text is fine. |
-| `voice` | string | The **base** Edge-TTS voice shortname, e.g. `en-US-GuyNeural`. This is the Microsoft voice that first speaks the text; the model then converts its timbre. Pick the gender/accent closest to your target for the best result. See `GET /voices` for the full list. |
+| `voice` | string | The **base** voice that first speaks the text; the model then converts its timbre. Its format depends on `engine` (below). Pick the gender/accent closest to your target for the best result. See `GET /voices` for the full list. |
 | `model` | string | Voice-conversion model name. Resolves to `voices/<model>.pth` (searched recursively), with an optional sibling `.index`. |
 
 ### Text-to-speech
 
 | Field | Type | Default | Range | What it does |
 |-------|------|---------|-------|--------------|
-| `tts_rate` | int | `0` | -100…100 | Speaking rate of the base voice, as a percent delta. `-50` = half-speed-ish (slower), `+50` = faster. Affects pacing only, before conversion. |
+| `engine` | string | `edge` | `edge` \| `kokoro` \| `system` | Which text-to-speech engine renders the base voice. |
+| `tts_rate` | int | `0` | -100…100 | Speaking rate of the base voice, as a percent delta. `-50` = half-speed-ish (slower), `+50` = faster. `kokoro` and `system` treat anything below `-50` as `-50`. Affects pacing only, before conversion. |
+
+#### Engines
+
+- **`edge`** — Microsoft Edge-TTS. Online: the text is sent to Microsoft. `voice` is a shortname such as `en-US-GuyNeural`.
+- **`kokoro`** — the Kokoro-82M model, run locally on CPU. `voice` is a name such as `af_heart`: the first letter is the language (`a` US English, `b` British English, `e` Spanish, `f` French, `h` Hindi, `i` Italian, `p` Brazilian Portuguese) and the second is `f`emale or `m`ale. Use `text` in the voice's language. Japanese and Mandarin voices are not supported. Model files download on first use, or ahead of time with `python scripts/download_models.py --kokoro`.
+- **`system`** — the voices built into the server, through the macOS `say` command. macOS only. `voice` is a name from `system_voices`, such as `Daniel`. Names listed as `Eddy (English (US))` can be shortened to the part before the parenthesis only when a single voice matches. Names vary between machines and macOS versions.
 
 ### Core voice conversion
 
@@ -134,8 +157,9 @@ Example — add a touch of reverb and a limiter:
 | Status | When |
 |--------|------|
 | `404` | The `model` name doesn't resolve to a `voices/<model>.pth`. |
+| `422` | `voice` isn't available for `kokoro` or `system`, or `system` is requested on a non-macOS server. |
 | `422` | A field fails validation (e.g. `index_rate` outside 0–1, empty `text`). |
-| `500` | Conversion failed (details in the response body). |
+| `500` | Text-to-speech or conversion failed (details in the response body). An unknown `edge` voice is reported here. |
 
 ---
 
@@ -192,12 +216,16 @@ curl localhost:8000/voices
 ```json
 {
   "models": ["alice", "bob"],
-  "tts_voices": ["af-ZA-AdriNeural", "...", "zu-ZA-ThembaNeural"]
+  "tts_voices": ["af-ZA-AdriNeural", "...", "zu-ZA-ThembaNeural"],
+  "kokoro_voices": ["af_alloy", "...", "pm_santa"],
+  "system_voices": ["Albert", "...", "Zuzana"]
 }
 ```
 
 - `models` — voice-conversion models found under `voices/` (by `.pth` stem).
-- `tts_voices` — every Edge-TTS base voice shortname you can pass as `voice`.
+- `tts_voices` — base voices for `engine: "edge"`.
+- `kokoro_voices` — base voices for `engine: "kokoro"`.
+- `system_voices` — base voices for `engine: "system"`; empty on servers that aren't macOS.
 
 ---
 
@@ -223,7 +251,7 @@ curl localhost:8000/health
   state and is guarded by a lock, so concurrent `POST /tts` calls queue rather than run
   in parallel. Run multiple workers/instances if you need throughput.
 - **The base voice shapes prosody; the model shapes timbre.** Cadence and intonation come
-  from the Edge-TTS `voice`; the `.pth` model changes *who* it sounds like, not *how* it's
+  from the base `voice`; the `.pth` model changes *who* it sounds like, not *how* it's
   phrased. Choosing a base voice close to the target (and nudging `pitch`) gives the best
   match.
 - **GPU is automatic** on Apple Silicon (PyTorch MPS) and CUDA; the optional FAISS index
