@@ -29,7 +29,7 @@ scripts/             model downloader + Metal FAISS build
 
 ## Setup
 
-Requires Python 3.11 or 3.12 (`kokoro` does not support 3.13).
+Requires Python 3.12 (the pinned `scipy` needs at least 3.12; `kokoro` does not support 3.13).
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
