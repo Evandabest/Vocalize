@@ -11,6 +11,10 @@ below, or pre-place the files yourself, to source them elsewhere.
 
 Usage:
     python scripts/download_models.py
+    python scripts/download_models.py --kokoro   # also pre-fetch Kokoro
+
+Without --kokoro, Kokoro downloads its files into the Hugging Face cache the
+first time each is used.
 """
 
 import sys
@@ -51,9 +55,25 @@ def download(url: str, local: str) -> None:
     print(f"  done {local}")
 
 
+def download_kokoro() -> None:
+    from huggingface_hub import snapshot_download
+
+    sys.path.insert(0, str(PROJECT_ROOT))
+    from vocalize.tts import KOKORO_REPO, KOKORO_VOICES
+
+    print(f"  get {KOKORO_REPO} (model + voices)")
+    snapshot_download(
+        KOKORO_REPO,
+        allow_patterns=["config.json", "kokoro-v1_0.pth"]
+        + [f"voices/{name}.pt" for name in KOKORO_VOICES],
+    )
+
+
 def main() -> int:
     for url, local in FILES:
         download(url, local)
+    if "--kokoro" in sys.argv[1:]:
+        download_kokoro()
     print("All support models are in place.")
     return 0
 

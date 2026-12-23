@@ -26,13 +26,18 @@ class TTSRequest(BaseModel):
     # --- required ---
     text: str = Field(..., min_length=1, description="Text to synthesize.")
     voice: str = Field(
-        ..., description="Edge-TTS voice shortname, e.g. 'en-US-AriaNeural'."
+        ...,
+        description=(
+            "Base voice for the chosen engine, e.g. 'en-US-AriaNeural' (edge), "
+            "'af_heart' (kokoro) or 'Samantha' (system)."
+        ),
     )
     model: str = Field(
         ..., description="Voice model name; resolves to voices/<model>.pth."
     )
 
     # --- text-to-speech ---
+    engine: Literal["edge", "kokoro", "system"] = "edge"
     tts_rate: int = Field(0, ge=-100, le=100, description="Speech rate percent.")
 
     # --- core voice conversion ---

@@ -17,8 +17,11 @@ transformers==5.13.1
 # backend, so index search runs on the GPU automatically (FAISS_USE_GPU=0 to opt out).
 faiss-cpu==1.14.3
 
-# Text-to-speech front end.
+# Text-to-speech front ends. The macOS system voices need no package.
 edge-tts==7.4.2
+kokoro==0.9.4  # requires Python < 3.13
+# spaCy model for Kokoro's English voices; otherwise it is pip-installed on first use.
+en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl
 
 # Support-model downloads (scripts/download_models.py) + lazy embedder fetch.
 requests==2.34.2

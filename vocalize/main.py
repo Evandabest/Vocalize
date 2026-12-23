@@ -22,7 +22,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 
-from vocalize import engine
+from vocalize import engine, tts as tts_engines
 from vocalize.schemas import AddVoiceRequest, AddVoiceResponse, TTSRequest
 from vocalize.voice_install import VoiceInstallError, install_voice
 
@@ -63,9 +63,14 @@ def health():
 
 @app.get("/voices")
 def voices():
-    """List installed voice models and the available Edge-TTS voices."""
+    """List installed voice models and the base voices of each TTS engine."""
     models = sorted({p.stem for p in VOICES_DIR.rglob("*.pth")})
-    return {"models": models, "tts_voices": _tts_voice_names()}
+    return {
+        "models": models,
+        "tts_voices": _tts_voice_names(),
+        "kokoro_voices": list(tts_engines.KOKORO_VOICES),
+        "system_voices": list(tts_engines.system_voices()),
+    }
 
 
 @app.post("/voices", status_code=201, response_model=AddVoiceResponse)
@@ -84,14 +89,25 @@ async def tts(req: TTSRequest):
         engine.resolve_model(req.model)
     except FileNotFoundError as error:
         raise HTTPException(status_code=404, detail=str(error))
+    try:
+        voice = await run_in_threadpool(
+            tts_engines.resolve_voice, req.engine, req.voice
+        )
+    except tts_engines.UnsupportedVoiceError as error:
+        raise HTTPException(status_code=422, detail=str(error))
 
     job = uuid.uuid4().hex
-    tts_path = str(TMP_DIR / f"{job}_tts.mp3")
     out_wav = str(TMP_DIR / f"{job}.wav")
 
     # Stage 1 (TTS) is async I/O; stage 2 (conversion) is CPU/GPU-bound and
     # runs in a worker thread so it doesn't block the event loop.
-    await engine.synthesize_tts(req.text, req.voice, req.tts_rate, tts_path)
+    try:
+        tts_path = await tts_engines.synthesize(
+            req.engine, req.text, voice, req.tts_rate, str(TMP_DIR / f"{job}_tts")
+        )
+    except Exception as error:
+        _cleanup(job)
+        raise HTTPException(status_code=500, detail=f"Text-to-speech failed: {error}")
     try:
         final = await run_in_threadpool(engine.convert, tts_path, out_wav, req)
     except Exception as error:

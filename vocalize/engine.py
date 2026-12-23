@@ -1,15 +1,13 @@
-"""Core wrapper: text -> Edge-TTS speech -> RVC voice conversion -> audio file.
+"""Core wrapper: text -> TTS speech -> RVC voice conversion -> audio file.
 
-Two stages: Edge-TTS renders neutral speech from the text, then a
-``VoiceConverter`` applies the voice model and exports the audio file. The
+Two stages: a TTS engine (see ``vocalize.tts``) renders neutral speech from the
+text, then a ``VoiceConverter`` applies the voice model and exports the audio file. The
 ``VoiceConverter`` is created once and reused (it caches the last-loaded model);
 because it holds mutable per-call state it is guarded by a lock so conversions
 run one at a time.
 """
 
 import threading
-
-import edge_tts
 
 from vocalize.config import VOICES_DIR
 from vocalize.schemas import TTSRequest
@@ -58,13 +56,6 @@ def resolve_model(model_name: str):
         siblings = sorted(pth.parent.glob("*.index"))
         index = siblings[0] if siblings else None
     return str(pth), (str(index) if index and index.exists() else "")
-
-
-async def synthesize_tts(text: str, voice: str, rate: int, out_path: str) -> str:
-    """Stage 1: render neutral speech from text with Edge-TTS."""
-    rate_str = f"+{rate}%" if rate >= 0 else f"{rate}%"
-    await edge_tts.Communicate(text, voice, rate=rate_str).save(out_path)
-    return out_path
 
 
 def convert(tts_path: str, out_wav_path: str, req: TTSRequest) -> str:
