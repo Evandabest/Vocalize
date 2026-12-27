@@ -43,6 +43,9 @@ KOKORO_VOICES = (
 MIN_LOCAL_RATE = -50
 _SAY_DEFAULT_WPM = 175
 _SAY_LINE = re.compile(r"^(.+?)\s+[a-z]{2,3}[_-]\w+\s+#")
+# Retries after Edge-TTS closes a connection before sending audio. The library
+# waits 1, 2, 4 then 8 seconds between attempts.
+_EDGE_RETRIES = 4
 
 _EDGE_VOICES_FILE = (
     Path(__file__).resolve().parent.parent / "rvc" / "lib" / "tools" / "tts_voices.json"
@@ -130,7 +133,10 @@ async def synthesize(engine: str, text: str, voice: str, rate: int, out_base: st
     if engine == "edge":
         out_path = f"{out_base}.mp3"
         rate_str = f"+{rate}%" if rate >= 0 else f"{rate}%"
-        await edge_tts.Communicate(text, voice, rate=rate_str).save(out_path)
+        speech = edge_tts.Communicate(
+            text, voice, rate=rate_str, max_retries=_EDGE_RETRIES
+        )
+        await speech.save(out_path)
         return out_path
 
     render = {"kokoro": _kokoro, "system": _say}[engine]
@@ -138,6 +144,16 @@ async def synthesize(engine: str, text: str, voice: str, rate: int, out_base: st
     speed = 1 + max(rate, MIN_LOCAL_RATE) / 100
     await run_in_threadpool(render, text, voice, speed, out_path)
     return out_path
+
+
+def is_temporary(error: SpeechError) -> bool:
+    """Whether the same request may succeed if it is sent again later."""
+    cause = error.__cause__
+    # Close code 1007 (invalid data) is what an unknown voice gets.
+    return (
+        type(cause).__name__ == "ConnectionClosedBeforeAudio"
+        and cause.close_code != 1007
+    )
 
 
 async def speak(engine: str, voice: str, items: list, fallback: str = None):

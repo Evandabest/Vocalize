@@ -136,7 +136,8 @@ async def tts(req: TTSRequest):
                 req.engine, voice, [(req.text, req.tts_rate, f"{base}_tts")], fallback
             )
         except tts_engines.SpeechError as error:
-            raise HTTPException(status_code=500, detail=f"Text-to-speech failed: {error}")
+            status = 503 if tts_engines.is_temporary(error) else 500
+            raise HTTPException(status_code=status, detail=f"Text-to-speech failed: {error}")
         final = await _convert(paths[0], base, req)
     except BaseException:
         _cleanup(job)
@@ -172,7 +173,8 @@ async def tts_batch(req: BatchRequest):
             used, spoken = await tts_engines.speak(req.engine, voice, items, fallback)
         except tts_engines.SpeechError as error:
             detail = f"Line {error.number}: Text-to-speech failed: {error}"
-            raise HTTPException(status_code=500, detail=detail)
+            status = 503 if tts_engines.is_temporary(error) else 500
+            raise HTTPException(status_code=status, detail=detail)
 
         takes, line_files = [], []
         for number, (line, tts_path) in enumerate(zip(req.lines, spoken), 1):
